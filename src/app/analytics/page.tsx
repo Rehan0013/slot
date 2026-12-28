@@ -1,13 +1,10 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
-import dbConnect from "@/lib/db";
-import Slot from "@/models/Slot";
-import Payment from "@/models/Payment";
-import MonthlyConfig from "@/models/MonthlyConfig";
 import BottomNav from "@/components/BottomNav";
 import { formatCurrency } from "@/lib/utils";
 import CapitalFlowChart from "@/components/CapitalFlowChart";
 import MonthlyTradeOverview from "@/components/MonthlyTradeOverview";
+import { getAnalyticsOverview } from "@/lib/services/analyticsService";
 
 export const revalidate = 0;
 
@@ -17,71 +14,39 @@ export default async function AnalyticsPage() {
     redirect("/login");
   }
 
-  await dbConnect();
-  const slots = await Slot.find().lean();
-  const payments = await Payment.find().lean();
-  const rawConfigs = await MonthlyConfig.find().lean();
+  const { summary, slots, configs } = await getAnalyticsOverview({ syncStatus: false });
 
-  const configs = rawConfigs.reduce((acc: any, c: any) => {
-    acc[c.monthKey] = {
-      monthKey: c.monthKey,
-      perSlotAmount: c.perSlotAmount,
-      investmentDate: c.investmentDate ? c.investmentDate.toISOString() : null,
-      monthLabel: c.monthLabel || null,
-      yearLabel: c.yearLabel || null,
-    };
-    return acc;
-  }, {});
+  const serializedSlots = slots.map((s) => ({
+    id: s.id,
+    investmentDate: s.investmentDate,
+    returnDate: s.returnDate,
+    amount: s.amount,
+    returnAmount: s.netReturnAmount,
+  }));
 
-  // For capital flow chart
-  const serializedSlots = slots.map((s: any) => {
-    const slotId = s._id.toString();
-    const tdsPaidAmount = payments
-      .filter((p: any) => p.slotId.toString() === slotId && p.type === "TDS")
-      .reduce((sum: number, p: any) => sum + p.amount, 0);
+  const overviewSlots = slots.map((s) => ({
+    id: s.id,
+    type: s.type,
+    quantity: s.quantity,
+    investorName: s.investorName,
+    investmentDate: s.investmentDate,
+    returnDate: s.returnDate,
+    amount: s.amount,
+    returnAmount: s.netReturnAmount,
+    status: s.status,
+  }));
 
-    return {
-      id: slotId,
-      investmentDate: s.investmentDate.toISOString(),
-      returnDate: s.returnDate.toISOString(),
-      amount: s.amount,
-      returnAmount: s.returnAmount - tdsPaidAmount,
-    };
-  });
-
-  // For monthly overview (full data)
-  const overviewSlots = slots.map((s: any) => {
-    const slotId = s._id.toString();
-    const tdsPaidAmount = payments
-      .filter((p: any) => p.slotId.toString() === slotId && p.type === "TDS")
-      .reduce((sum: number, p: any) => sum + p.amount, 0);
-
-    return {
-      id: slotId,
-      type: s.type as "FIX" | "NON_FIX",
-      quantity: s.quantity ?? 1,
-      investorName: s.investorName,
-      investmentDate: s.investmentDate.toISOString(),
-      returnDate: s.returnDate.toISOString(),
-      amount: s.amount,
-      returnAmount: s.returnAmount - tdsPaidAmount,
-      status: s.status as "ACTIVE" | "COMPLETED" | "OVERDUE",
-    };
-  });
-
-  const totalInvested = overviewSlots.reduce((sum, s) => sum + s.amount, 0);
-  const totalReturn = overviewSlots.reduce((sum, s) => sum + s.returnAmount, 0);
-  const totalProfit = totalReturn - totalInvested;
-
-  const fixCount = slots.filter((s) => s.type === "FIX").length;
-  const nonFixCount = slots.filter((s) => s.type === "NON_FIX").length;
-
-  const activeCount = slots.filter((s) => s.status === "ACTIVE").length;
-  const completedCount = slots.filter((s) => s.status === "COMPLETED").length;
-  const overdueCount = slots.filter((s) => s.status === "OVERDUE").length;
-
-  const totalTdsCollected = payments.filter((p) => p.type === "TDS").reduce((sum, p) => sum + p.amount, 0);
-  const totalBookingCollected = payments.filter((p) => p.type === "BOOKING").reduce((sum, p) => sum + p.amount, 0);
+  const {
+    totalInvested,
+    totalProfit,
+    fixCount,
+    nonFixCount,
+    activeCount,
+    completedCount,
+    overdueCount,
+    totalTdsCollected,
+    totalBookingCollected,
+  } = summary;
 
   return (
     <div className="bg-background text-on-surface font-dm-sans min-h-screen pb-32">

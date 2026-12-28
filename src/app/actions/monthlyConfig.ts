@@ -1,8 +1,8 @@
 "use server";
 
-import dbConnect from "@/lib/db";
-import MonthlyConfig from "@/models/MonthlyConfig";
 import { revalidatePath } from "next/cache";
+import { getSession } from "@/lib/session";
+import { saveMonthlyConfig as saveMonthlyConfigService } from "@/lib/services/monthlyConfigService";
 
 export async function saveMonthlyConfig(
   monthKey: string,
@@ -13,27 +13,18 @@ export async function saveMonthlyConfig(
     yearLabel?: string | null;
   }
 ) {
+  const session = await getSession();
+  if (!session) {
+    throw new Error("Unauthorized.");
+  }
+
   try {
-    await dbConnect();
-
-    const updateData: any = {
-      perSlotAmount: data.perSlotAmount,
-    };
-
-    if (data.investmentDate) updateData.investmentDate = new Date(data.investmentDate);
-    if (data.monthLabel !== undefined) updateData.monthLabel = data.monthLabel;
-    if (data.yearLabel !== undefined) updateData.yearLabel = data.yearLabel;
-
-    await MonthlyConfig.findOneAndUpdate(
-      { monthKey },
-      { $set: updateData },
-      { upsert: true, new: true }
-    );
-
+    await saveMonthlyConfigService(monthKey, data);
     revalidatePath("/analytics");
     return { success: true };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to save config";
     console.error("Failed to save monthly config:", error);
-    throw new Error(error.message || "Failed to save config");
+    throw new Error(message);
   }
 }

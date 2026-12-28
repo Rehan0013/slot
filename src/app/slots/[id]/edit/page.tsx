@@ -1,9 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { updateSlot } from "@/app/actions/slots";
-import dbConnect from "@/lib/db";
-import Slot from "@/models/Slot";
 import SlotForm from "@/components/SlotForm";
+import { getSlotById } from "@/lib/services/slotService";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -17,24 +16,24 @@ export default async function Page({ params }: PageProps) {
 
   const { id } = await params;
 
-  await dbConnect();
-  const slot = await Slot.findById(id).lean();
-
-  if (!slot) {
+  let data;
+  try {
+    data = await getSlotById(id, { syncStatus: false });
+  } catch {
     notFound();
   }
 
   const initialData = {
-    id: slot._id.toString(),
-    type: slot.type as "FIX" | "NON_FIX",
-    quantity: (slot as any).quantity ?? 1,
-    investorName: slot.investorName,
-    mobileNo: slot.mobileNo,
-    investmentDate: slot.investmentDate.toISOString(),
-    returnDate: slot.returnDate.toISOString(),
-    amount: slot.amount,
-    returnAmount: slot.returnAmount,
-    status: slot.status as "ACTIVE" | "COMPLETED" | "OVERDUE",
+    id: data.slot.id,
+    type: data.slot.type,
+    quantity: data.slot.quantity,
+    investorName: data.slot.investorName,
+    mobileNo: data.slot.mobileNo,
+    investmentDate: data.slot.investmentDate,
+    returnDate: data.slot.returnDate,
+    amount: data.slot.amount,
+    returnAmount: data.slot.returnAmount,
+    status: data.slot.status,
   };
 
   const updateSlotWithId = updateSlot.bind(null, id);

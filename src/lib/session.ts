@@ -2,27 +2,81 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.SESSION_SECRET
-);
+function getSecretKey() {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    throw new Error("SESSION_SECRET environment variable is not configured.");
+  }
+  return new TextEncoder().encode(secret);
+}
 
-export async function encrypt(payload: any) {
+export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60; // 1 hour
+export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+
+export interface AuthTokenPayload {
+  userId: string;
+  username?: string;
+  name?: string;
+  role?: string;
+  tokenType?: "access" | "refresh";
+  jti?: string;
+  exp?: number;
+  iat?: number;
+  [key: string]: unknown;
+}
+
+export async function encrypt(payload: Record<string, unknown>, expiresIn: string | number = "24h") {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("24h")
-    .sign(SECRET_KEY);
+    .setExpirationTime(expiresIn)
+    .sign(getSecretKey());
 }
 
-export async function decrypt(input: string): Promise<any> {
+export async function decrypt(input: string): Promise<AuthTokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(input, SECRET_KEY, {
+    const { payload } = await jwtVerify(input, getSecretKey(), {
       algorithms: ["HS256"],
     });
-    return payload;
-  } catch (error) {
+    return payload as AuthTokenPayload;
+  } catch {
     return null;
   }
+}
+
+export async function signAccessToken(user: {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+}) {
+  const jti = crypto.randomUUID();
+  const token = await encrypt(
+    {
+      userId: user.id,
+      username: user.username,
+      name: user.name,
+      role: user.role,
+      tokenType: "access",
+      jti,
+    },
+    `${ACCESS_TOKEN_TTL_SECONDS}s`
+  );
+  return { token, jti, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
+}
+
+export async function signRefreshToken(user: { id: string; username: string }) {
+  const jti = crypto.randomUUID();
+  const token = await encrypt(
+    {
+      userId: user.id,
+      username: user.username,
+      tokenType: "refresh",
+      jti,
+    },
+    `${REFRESH_TOKEN_TTL_SECONDS}s`
+  );
+  return { token, jti, expiresIn: REFRESH_TOKEN_TTL_SECONDS };
 }
 
 export async function getSession() {

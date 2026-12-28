@@ -1,10 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import dbConnect from "@/lib/db";
-import Payment from "@/models/Payment";
-import Slot from "@/models/Slot";
+import { ZodError } from "zod";
 import { getSession } from "@/lib/session";
+import { ServiceError } from "@/lib/services/errors";
+import {
+  addPayment as addPaymentService,
+  deletePayment as deletePaymentService,
+} from "@/lib/services/paymentService";
+
+function extractPaymentError(err: unknown, fallback: string): string {
+  if (err instanceof ZodError) {
+    return err.issues[0]?.message || fallback;
+  }
+  if (err instanceof ServiceError) {
+    return err.message;
+  }
+  console.error("Payment server action error:", err);
+  return fallback;
+}
 
 export async function addPayment(
   slotId: string,
@@ -22,34 +36,15 @@ export async function addPayment(
     return { error: "All fields are required." };
   }
 
-  if (amount <= 0) {
-    return { error: "Amount must be greater than 0." };
-  }
-
-  const paidAt = new Date(paidAtStr);
-  if (isNaN(paidAt.getTime())) {
-    return { error: "Please enter a valid date." };
-  }
-
   try {
-    await dbConnect();
-    const slot = await Slot.findById(slotId);
-    if (!slot) {
-      return { error: "Slot not found." };
-    }
-
-    const newPayment = new Payment({
-      slotId,
+    await addPaymentService(slotId, {
       type,
       amount,
-      paidAt,
-      note: note || undefined,
+      paidAt: paidAtStr,
+      note,
     });
-
-    await newPayment.save();
-  } catch (err: any) {
-    console.error("Add payment error:", err);
-    return { error: "Failed to add payment. Please try again." };
+  } catch (err: unknown) {
+    return { error: extractPaymentError(err, "Failed to add payment. Please try again.") };
   }
 
   revalidatePath("/");
@@ -64,11 +59,9 @@ export async function deletePayment(paymentId: string, slotId: string) {
   }
 
   try {
-    await dbConnect();
-    await Payment.findByIdAndDelete(paymentId);
-  } catch (err: any) {
-    console.error("Delete payment error:", err);
-    return { error: "Failed to delete payment." };
+    await deletePaymentService(paymentId, slotId);
+  } catch (err: unknown) {
+    return { error: extractPaymentError(err, "Failed to delete payment.") };
   }
 
   revalidatePath("/");

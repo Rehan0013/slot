@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { decrypt } from "./lib/session";
+import { getCorsHeaders } from "./lib/api/cors";
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+
+  // Handle CORS for all API routes without applying page session redirects
+  if (path.startsWith("/api/")) {
+    const corsHeaders = getCorsHeaders(request);
+
+    if (request.method === "OPTIONS") {
+      return new NextResponse(null, { status: 204, headers: corsHeaders });
+    }
+
+    const response = NextResponse.next();
+    for (const [key, value] of Object.entries(corsHeaders)) {
+      response.headers.set(key, value);
+    }
+    return response;
+  }
 
   // Define public paths (no session required)
   const isPublicPath = path === "/login";
@@ -31,11 +47,10 @@ export const config = {
   matcher: [
     /*
      * Match all request paths except for the ones starting with:
-     * - api (API routes)
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      */
-    "/((?!api|_next/static|_next/image|favicon.ico).*)",
+    "/((?!_next/static|_next/image|favicon.ico).*)",
   ],
 };

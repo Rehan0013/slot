@@ -1,8 +1,7 @@
 import { getSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import dbConnect from "@/lib/db";
-import Slot from "@/models/Slot";
+import { getAllSlotsAndPayments } from "@/lib/services/slotService";
 
 export const revalidate = 0;
 
@@ -14,12 +13,11 @@ export default async function WelcomePage() {
   const firstName = name.split(" ")[0];
 
   // Fetch quick stats
-  await dbConnect();
-  const slots = await Slot.find({}).lean() as any[];
+  const { slots } = await getAllSlotsAndPayments({ syncStatus: false });
   const totalSlots = slots.length;
-  const activeSlots = slots.filter((s: any) => s.status === "ACTIVE").length;
-  const totalInvested = slots.reduce((sum: number, s: any) => sum + s.amount, 0);
-  const totalReturn = slots.reduce((sum: number, s: any) => sum + s.returnAmount, 0);
+  const activeSlots = slots.filter((s) => s.status === "ACTIVE").length;
+  const totalInvested = slots.reduce((sum, s) => sum + s.amount, 0);
+  const totalReturn = slots.reduce((sum, s) => sum + s.returnAmount, 0);
   const totalProfit = totalReturn - totalInvested;
 
   const formatCurrency = (val: number) => {

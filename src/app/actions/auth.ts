@@ -2,12 +2,11 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import dbConnect from "@/lib/db";
-import User from "@/models/User";
-import bcrypt from "bcryptjs";
 import { encrypt } from "@/lib/session";
+import { authenticateCredentials } from "@/lib/services/authService";
+import { ServiceError } from "@/lib/services/errors";
 
-export async function loginUser(prevState: any, formData: FormData) {
+export async function loginUser(_prevState: unknown, formData: FormData) {
   const username = formData.get("username") as string;
   const password = formData.get("password") as string;
 
@@ -16,24 +15,13 @@ export async function loginUser(prevState: any, formData: FormData) {
   }
 
   try {
-    await dbConnect();
-    const user = await User.findOne({ username: username.toLowerCase() });
-    
-    if (!user) {
-      return { error: "Invalid credentials." };
-    }
+    const user = await authenticateCredentials(username, password);
 
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isMatch) {
-      return { error: "Invalid credentials." };
-    }
-
-    // Create session JWT
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const sessionToken = await encrypt({
-      userId: user._id.toString(),
+      userId: user.id,
       username: user.username,
-      name: user.name || user.username,
+      name: user.name,
     });
 
     const cookieStore = await cookies();
@@ -44,8 +32,10 @@ export async function loginUser(prevState: any, formData: FormData) {
       sameSite: "lax",
       path: "/",
     });
-
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof ServiceError) {
+      return { error: err.message };
+    }
     console.error("Login server action error:", err);
     return { error: "An unexpected error occurred. Please try again." };
   }

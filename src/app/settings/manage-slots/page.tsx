@@ -1,8 +1,7 @@
-import dbConnect from "@/lib/db";
-import Slot from "@/models/Slot";
 import { getSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import ManageSlotsClient from "@/components/ManageSlotsClient";
+import { getAllSlotsAndPayments } from "@/lib/services/slotService";
 
 export const revalidate = 0;
 
@@ -12,18 +11,16 @@ export default async function ManageSlotsPage() {
     redirect("/login");
   }
 
-  await dbConnect();
+  const { slots: rawSlots } = await getAllSlotsAndPayments({ syncStatus: false });
 
-  const rawSlots = await Slot.find({}).sort({ returnDate: 1 }).lean();
-
-  const slots = rawSlots.map((s: any) => ({
-    id: s._id.toString(),
+  const slots = rawSlots.map((s) => ({
+    id: s.id,
     type: s.type,
-    quantity: s.quantity ?? 1,
+    quantity: s.quantity,
     investorName: s.investorName,
     mobileNo: s.mobileNo,
-    investmentDate: s.investmentDate.toISOString(),
-    returnDate: s.returnDate.toISOString(),
+    investmentDate: s.investmentDate,
+    returnDate: s.returnDate,
     amount: s.amount,
     returnAmount: s.returnAmount,
     status: s.status,
