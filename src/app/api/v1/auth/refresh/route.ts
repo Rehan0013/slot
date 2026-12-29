@@ -6,7 +6,7 @@ import { refreshAuthTokens } from "@/lib/services/authService";
 import { tooManyRequests } from "@/lib/services/errors";
 
 export async function POST(request: NextRequest) {
-  const rateLimit = checkRateLimit(request, {
+  const rateLimit = await checkRateLimit(request, {
     bucket: "auth:refresh",
     limit: 20,
     windowMs: 60 * 1000,

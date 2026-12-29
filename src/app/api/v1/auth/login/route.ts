@@ -6,7 +6,7 @@ import { authenticateCredentials, issueAuthTokens } from "@/lib/services/authSer
 import { tooManyRequests } from "@/lib/services/errors";
 
 export async function POST(request: NextRequest) {
-  const rateLimit = checkRateLimit(request, {
+  const rateLimit = await checkRateLimit(request, {
     bucket: "auth:login",
     limit: 10,
     windowMs: 60 * 1000,

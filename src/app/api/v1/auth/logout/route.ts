@@ -7,7 +7,7 @@ import { revokeSessionTokens } from "@/lib/services/authService";
 import { badRequest, tooManyRequests } from "@/lib/services/errors";
 
 export async function POST(request: NextRequest) {
-  const rateLimit = checkRateLimit(request, {
+  const rateLimit = await checkRateLimit(request, {
     bucket: "auth:logout",
     limit: 20,
     windowMs: 60 * 1000,

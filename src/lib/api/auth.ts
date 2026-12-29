@@ -30,7 +30,7 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthCon
     throw unauthorized("Invalid token type. Access token required.");
   }
 
-  if (isTokenJtiRevoked(payload.jti)) {
+  if (await isTokenJtiRevoked(payload.jti)) {
     throw unauthorized("Token has been revoked.");
   }
 

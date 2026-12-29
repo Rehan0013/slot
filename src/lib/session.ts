@@ -79,11 +79,19 @@ export async function signRefreshToken(user: { id: string; username: string }) {
   return { token, jti, expiresIn: REFRESH_TOKEN_TTL_SECONDS };
 }
 
+export function isWebSessionToken(
+  payload: AuthTokenPayload | null
+): payload is AuthTokenPayload {
+  if (!payload || !payload.userId) return false;
+  return payload.tokenType !== "access" && payload.tokenType !== "refresh";
+}
+
 export async function getSession() {
   const cookieStore = await cookies();
   const session = cookieStore.get("session")?.value;
   if (!session) return null;
-  return await decrypt(session);
+  const payload = await decrypt(session);
+  return isWebSessionToken(payload) ? payload : null;
 }
 
 export async function updateSession(request: NextRequest) {
@@ -91,7 +99,7 @@ export async function updateSession(request: NextRequest) {
   if (!session) return null;
 
   const parsed = await decrypt(session);
-  if (!parsed) return null;
+  if (!isWebSessionToken(parsed)) return null;
 
   const res = NextResponse.next();
   const encryptedSession = await encrypt({

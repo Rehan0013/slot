@@ -91,14 +91,14 @@ export async function refreshAuthTokens(refreshToken: string) {
     throw unauthorized("Invalid or expired refresh token.", "INVALID_REFRESH_TOKEN");
   }
 
-  if (isTokenJtiRevoked(payload.jti)) {
+  if (await isTokenJtiRevoked(payload.jti)) {
     throw unauthorized("Refresh token has been revoked.", "TOKEN_REVOKED");
   }
 
   const user = await getUserProfile(String(payload.userId));
 
   // Rotate refresh token by revoking the used one
-  revokeTokenJti(payload.jti, payload.exp);
+  await revokeTokenJti(payload.jti, payload.exp);
 
   const tokens = await issueAuthTokens(user);
   return { user, ...tokens };
@@ -110,13 +110,13 @@ export async function revokeSessionTokens(options: {
   refreshToken?: string;
 }) {
   if (options.accessJti) {
-    revokeTokenJti(options.accessJti, options.accessExp);
+    await revokeTokenJti(options.accessJti, options.accessExp);
   }
 
   if (options.refreshToken) {
     const payload = await decrypt(options.refreshToken);
     if (payload && payload.tokenType === "refresh" && payload.jti) {
-      revokeTokenJti(payload.jti, payload.exp);
+      await revokeTokenJti(payload.jti, payload.exp);
     }
   }
 }

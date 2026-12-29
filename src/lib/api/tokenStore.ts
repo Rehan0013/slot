@@ -1,40 +1,31 @@
-declare global {
-  var __revokedTokenJtis: Map<string, number> | undefined;
-}
+import dbConnect from "@/lib/db";
+import RevokedToken from "@/models/RevokedToken";
 
-function getStore(): Map<string, number> {
-  if (!globalThis.__revokedTokenJtis) {
-    globalThis.__revokedTokenJtis = new Map<string, number>();
-  }
-  return globalThis.__revokedTokenJtis;
-}
-
-function pruneExpired(store: Map<string, number>, now: number) {
-  for (const [jti, expiresAtMs] of store.entries()) {
-    if (expiresAtMs <= now) {
-      store.delete(jti);
-    }
-  }
-}
-
-export function revokeTokenJti(jti: string | undefined, expSeconds?: number) {
+export async function revokeTokenJti(
+  jti: string | undefined,
+  expSeconds?: number
+): Promise<void> {
   if (!jti) return;
-  const store = getStore();
+
   const now = Date.now();
-  pruneExpired(store, now);
   const expiresAtMs = expSeconds ? expSeconds * 1000 : now + 7 * 24 * 60 * 60 * 1000;
-  store.set(jti, expiresAtMs);
+  if (expiresAtMs <= now) return;
+
+  await dbConnect();
+  await RevokedToken.updateOne(
+    { jti },
+    { $set: { expiresAt: new Date(expiresAtMs) } },
+    { upsert: true }
+  );
 }
 
-export function isTokenJtiRevoked(jti: string | undefined): boolean {
+export async function isTokenJtiRevoked(jti: string | undefined): Promise<boolean> {
   if (!jti) return false;
-  const store = getStore();
-  const now = Date.now();
-  const expiresAtMs = store.get(jti);
-  if (!expiresAtMs) return false;
-  if (expiresAtMs <= now) {
-    store.delete(jti);
-    return false;
-  }
-  return true;
+
+  await dbConnect();
+  const revoked = await RevokedToken.exists({
+    jti,
+    expiresAt: { $gt: new Date() },
+  });
+  return Boolean(revoked);
 }

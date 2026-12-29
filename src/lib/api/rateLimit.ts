@@ -1,20 +1,6 @@
 import type { NextRequest } from "next/server";
-
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
-
-declare global {
-  var __apiRateLimitStore: Map<string, RateLimitEntry> | undefined;
-}
-
-function getRateLimitStore(): Map<string, RateLimitEntry> {
-  if (!globalThis.__apiRateLimitStore) {
-    globalThis.__apiRateLimitStore = new Map<string, RateLimitEntry>();
-  }
-  return globalThis.__apiRateLimitStore;
-}
+import dbConnect from "@/lib/db";
+import RateLimit from "@/models/RateLimit";
 
 function getClientIdentifier(request: NextRequest): string {
   const forwardedFor = request.headers.get("x-forwarded-for");
@@ -36,40 +22,73 @@ export interface RateLimitResult {
   headers: Record<string, string>;
 }
 
-export function checkRateLimit(
-  request: NextRequest,
-  options: { bucket: string; limit: number; windowMs: number }
-): RateLimitResult {
-  const store = getRateLimitStore();
-  const now = Date.now();
+async function incrementRateLimitCounter(
+  key: string,
+  windowMs: number
+): Promise<{ count: number; resetAtMs: number }> {
+  await dbConnect();
 
-  if (store.size > 5000) {
-    for (const [key, entry] of store.entries()) {
-      if (entry.resetAt <= now) {
-        store.delete(key);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = new Date();
+    const nextResetAt = new Date(now.getTime() + windowMs);
+
+    const active = await RateLimit.findOneAndUpdate(
+      { key, resetAt: { $gt: now } },
+      { $inc: { count: 1 } },
+      { new: true }
+    ).lean();
+
+    if (active) {
+      return { count: active.count, resetAtMs: new Date(active.resetAt).getTime() };
+    }
+
+    const reset = await RateLimit.findOneAndUpdate(
+      { key, resetAt: { $lte: now } },
+      { $set: { count: 1, resetAt: nextResetAt } },
+      { new: true }
+    ).lean();
+
+    if (reset) {
+      return { count: reset.count, resetAtMs: new Date(reset.resetAt).getTime() };
+    }
+
+    try {
+      const created = await RateLimit.create({
+        key,
+        count: 1,
+        resetAt: nextResetAt,
+      });
+      return { count: created.count, resetAtMs: created.resetAt.getTime() };
+    } catch (err: unknown) {
+      const isDuplicate =
+        err && typeof err === "object" && "code" in err && (err as { code: number }).code === 11000;
+      if (!isDuplicate || attempt === 2) {
+        throw err;
       }
     }
   }
 
+  throw new Error("Failed to update rate limit counter.");
+}
+
+export async function checkRateLimit(
+  request: NextRequest,
+  options: { bucket: string; limit: number; windowMs: number }
+): Promise<RateLimitResult> {
   const clientId = getClientIdentifier(request);
   const key = `${options.bucket}:${clientId}`;
-  let entry = store.get(key);
 
-  if (!entry || entry.resetAt <= now) {
-    entry = { count: 0, resetAt: now + options.windowMs };
-    store.set(key, entry);
-  }
+  const { count, resetAtMs } = await incrementRateLimitCounter(key, options.windowMs);
+  const now = Date.now();
 
-  entry.count += 1;
-
-  const allowed = entry.count <= options.limit;
-  const remaining = Math.max(0, options.limit - entry.count);
-  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+  const allowed = count <= options.limit;
+  const remaining = Math.max(0, options.limit - count);
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAtMs - now) / 1000));
 
   const headers: Record<string, string> = {
     "X-RateLimit-Limit": String(options.limit),
     "X-RateLimit-Remaining": String(remaining),
-    "X-RateLimit-Reset": String(Math.ceil(entry.resetAt / 1000)),
+    "X-RateLimit-Reset": String(Math.ceil(resetAtMs / 1000)),
   };
 
   if (!allowed) {
@@ -80,7 +99,7 @@ export function checkRateLimit(
     allowed,
     limit: options.limit,
     remaining,
-    resetAt: entry.resetAt,
+    resetAt: resetAtMs,
     retryAfterSeconds,
     headers,
   };

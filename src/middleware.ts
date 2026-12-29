@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { decrypt } from "./lib/session";
+import { decrypt, isWebSessionToken } from "./lib/session";
 import { getCorsHeaders } from "./lib/api/cors";
 
 export async function middleware(request: NextRequest) {
@@ -23,11 +23,14 @@ export async function middleware(request: NextRequest) {
   // Define public paths (no session required)
   const isPublicPath = path === "/login";
 
-  // Get session cookie
+  // Get session cookie (reject API access/refresh JWTs)
   const sessionCookie = request.cookies.get("session")?.value;
   let session = null;
   if (sessionCookie) {
-    session = await decrypt(sessionCookie);
+    const payload = await decrypt(sessionCookie);
+    if (isWebSessionToken(payload)) {
+      session = payload;
+    }
   }
 
   // Redirect logged-in users away from login page → welcome
